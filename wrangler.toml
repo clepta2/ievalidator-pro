@@ -1,10 +1,26 @@
 name = "ievalidator-pro-api"
 main = "worker.js"
 compatibility_date = "2026-10-01"
+compatibility_flags = []
 workers_dev = true
+preview_urls = true
+logpush = false
 
 [observability]
 enabled = true
+head_sampling_rate = 1
+redact_query_string = true
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+persist = true
+invocation_logs = true
+
+[observability.traces]
+enabled = false
+head_sampling_rate = 1
+persist = true
 
 [vars]
 SERVICE_NAME = "IEValidator Pro API"
