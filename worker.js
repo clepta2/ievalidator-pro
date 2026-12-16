@@ -161,7 +161,10 @@ __name(validarIePorEstado, "validarIePorEstado");
 
 
 
-// ===== PREVIEW ANTIABUSO (AM) — nao publicado, sem deployment =====
+// ===== ANTIABUSO =====
+// Resposta com IE/CNPJ (GET validacao, POST lote, consulta CNPJ):
+// Cache-Control private, no-store e fora do cache de borda. Publico
+// cacheavel so health/estados/landing (sem dado de contribuinte).
 // Sem chave obrigatoria: publico 60 tokens/min por IP.
 // Chave so eleva (300/min, lote 200) se igual a secret API_KEY/PRO_KEY
 // (comparacao em tempo constante). Prefixo ie_live_/ie_pro_/ie_master_/
@@ -171,6 +174,7 @@ var CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization, x-api-key",
+  "Access-Control-Expose-Headers": "X-RateLimit-Limit, X-RateLimit-Remaining, X-Edge-Cache, Retry-After",
   "Access-Control-Max-Age": "86400"
 };
 var PUBLIC_LIMIT = 60, PRO_LIMIT = 300, WINDOW_MS = 60000;
@@ -200,7 +204,7 @@ function isElevated(env, key) {
   return timingSafeEqual(key, env && env.API_KEY) || timingSafeEqual(key, env && env.PRO_KEY);
 }
 function json(body, status, extra) {
-  return new Response(JSON.stringify(body, null, 2), { status, headers: { "Content-Type": "application/json", ...CORS_HEADERS, ...(extra || {}) } });
+  return new Response(JSON.stringify(body, null, 2), { status, headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store", ...CORS_HEADERS, ...(extra || {}) } });
 }
 // Cache de borda real com chave canonica (lixo na query nao fura).
 // Corpo cacheado nunca carrega header de limite/IP; HIT regenera headers.
@@ -233,7 +237,7 @@ var worker_default = {
 
     // Health sem oraculo: sem autenticado, sem tier, sem header de limite.
     if (path === "/health" || path === "/api/ie/health") {
-      if (request.method !== "GET") return json({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);
+      if (request.method !== "GET") return json({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405, { "Allow": "GET, OPTIONS" });
       const ck = new Request(new URL("/__cache/health", url.origin));
       const hit = await cacheGet(ctx, ck);
       if (hit) return json(await hit.json(), 200, { "X-Edge-Cache": "HIT", "Cache-Control": "public, max-age=30" });
@@ -257,9 +261,9 @@ var worker_default = {
     const isValidacao = Boolean(uf && ie) && !isEstados && !isCnpj && !isLote;
     const isLanding = (path === "/" || path === "/api/ie") && !uf && !ie;
     if (!isLote && !isEstados && !isCnpj && !isValidacao && !isLanding)
-      return json({ ok: false, error: "NOT_FOUND" }, 404, { "Cache-Control": "public, max-age=60" });
-    if (isLote && request.method !== "POST") return json({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);
-    if (!isLote && request.method !== "GET") return json({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);
+      return json({ ok: false, error: "NOT_FOUND" }, 404);
+    if (isLote && request.method !== "POST") return json({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405, { "Allow": "POST, OPTIONS" });
+    if (!isLote && request.method !== "GET") return json({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405, { "Allow": "GET, OPTIONS" });
 
     // Custo ponderado: upstream CNPJ e lote custam mais que validacao local.
     let loteItens = null, cost = 1;
@@ -278,20 +282,12 @@ var worker_default = {
 
     // Cache canonico p/ GET deterministicos; HIT nao consome token.
     let cacheKey = null, cacheTtl = 0;
-    if (request.method === "GET" && (isEstados || isValidacao || isLanding)) {
-      const canon = isEstados ? "/__cache/estados" : isLanding ? "/__cache/landing"
-        : `/__cache/ie?uf=${encodeURIComponent(String(uf).toUpperCase())}&ie=${encodeURIComponent(String(ie).toUpperCase().replace(/[^A-Z0-9]/g, ""))}`;
+    if (request.method === "GET" && (isEstados || isLanding)) {
+      const canon = isEstados ? "/__cache/estados" : "/__cache/landing";
       cacheKey = new Request(new URL(canon, url.origin));
-      cacheTtl = isEstados ? 3600 : isLanding ? 300 : 300;
+      cacheTtl = isEstados ? 3600 : 300;
       const hit = await cacheGet(ctx, cacheKey);
       if (hit) return json(await hit.json(), hit.status, { "X-Edge-Cache": "HIT", "Cache-Control": `public, max-age=${cacheTtl}`, "X-RateLimit-Limit": String(limit) });
-    }
-    if (request.method === "GET" && isCnpj && cnpjInput && String(cnpjInput).replace(/\D/g, "").length === 14) {
-      const ufF = (url.searchParams.get("uf") || "").trim().toUpperCase();
-      cacheKey = new Request(new URL(`/__cache/cnpj/${String(cnpjInput).replace(/\D/g, "")}?uf=${ufF}`, url.origin));
-      cacheTtl = 3600;
-      const hit = await cacheGet(ctx, cacheKey);
-      if (hit) return json(await hit.json(), hit.status, { "X-Edge-Cache": "HIT", "Cache-Control": "public, max-age=3600", "X-RateLimit-Limit": String(limit) });
     }
 
     const rate = checkRate(ip, limit, cost);
@@ -317,7 +313,7 @@ var worker_default = {
           const val = validarIePorEstado(siglaUf, i.inscricao_estadual);
           return { uf: siglaUf, estado: i.estado?.nome || siglaUf, inscricaoEstadual: i.inscricao_estadual, ieFormatada: val.valido ? val.ie : i.inscricao_estadual, ativoSefaz: Boolean(i.ativo), validoMatematicamente: val.valido, atualizadoEm: i.atualizado_em || null };
         });
-        res = json({ ok: true, cnpj: cleanCnpj, razaoSocial: d.razao_social || "", nomeFantasia: est.nome_fantasia || "", ufFiltro: ufFiltro || "TODAS", totalIesEncontradas: ies.length, totalIesAtivas: ies.filter((i) => i.ativoSefaz).length, inscricoesEstaduais: ies, origem: "sefaz_sintegra_nacional", timestamp: new Date().toISOString() }, 200, { ...RL, "X-Edge-Cache": "MISS", "Cache-Control": "public, max-age=3600" });
+        res = json({ ok: true, cnpj: cleanCnpj, razaoSocial: d.razao_social || "", nomeFantasia: est.nome_fantasia || "", ufFiltro: ufFiltro || "TODAS", totalIesEncontradas: ies.length, totalIesAtivas: ies.filter((i) => i.ativoSefaz).length, inscricoesEstaduais: ies, origem: "sefaz_sintegra_nacional", timestamp: new Date().toISOString() }, 200, { ...RL, "X-Edge-Cache": "MISS" });
       } catch (_) {
         return json({ ok: false, error: "SEFAZ_INDISPONIVEL", mensagem: "Falha temporaria ao consultar a base do SINTEGRA/SEFAZ." }, 502, RL);
       }
@@ -326,7 +322,7 @@ var worker_default = {
       res = json({ ok: true, totalProcessado: resultados.length, resultados }, 200, RL);
     } else if (isValidacao) {
       const r = validarIePorEstado(uf, ie);
-      res = json({ ok: r.valido, ...r }, 200, { ...RL, "X-Edge-Cache": "MISS", "Cache-Control": "public, max-age=300" });
+      res = json({ ok: r.valido, ...r }, 200, { ...RL, "X-Edge-Cache": "MISS" });
     } else {
       res = json({ ok: true, service: "IEValidator Pro API", padrao: "SINTEGRA / CONFAZ (27 Estados)", uso: "GET /api/ie?uf=SP&ie=110042490114 ou GET /api/ie/SP/110042490114" }, 200, { ...RL, "X-Edge-Cache": "MISS", "Cache-Control": "public, max-age=300" });
     }
