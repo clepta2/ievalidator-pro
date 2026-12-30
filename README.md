@@ -7,7 +7,7 @@ Validação algorítmica e formatação de **Inscrição Estadual (IE)** dos 27
 estados do Brasil (padrão SINTEGRA / CONFAZ), por UF.
 
 - **Stack:** JavaScript em Cloudflare Worker (borda), somente leitura.
-- **Host atual:** `https://ievalidator-pro-api.maputo3.workers.dev`
+- **Host atual:** `https://ievalidator-pro-api.lukbras847.workers.dev`
 - **Chave:** não é obrigatória para o uso público (ver limites abaixo).
 
 ## Endpoints
@@ -26,21 +26,21 @@ estados do Brasil (padrão SINTEGRA / CONFAZ), por UF.
 Validação individual — IE de exemplo inválida, só para ilustrar o formato:
 
 ```bash
-curl "https://ievalidator-pro-api.maputo3.workers.dev/api/ie?uf=SP&ie=111111111111"
+curl "https://ievalidator-pro-api.lukbras847.workers.dev/api/ie?uf=SP&ie=111111111111"
 # {"ok":false,"uf":"SP","valido":false,"motivo":"..."}
 ```
 
 Estados suportados e saúde:
 
 ```bash
-curl "https://ievalidator-pro-api.maputo3.workers.dev/api/ie/estados"
-curl "https://ievalidator-pro-api.maputo3.workers.dev/health"
+curl "https://ievalidator-pro-api.lukbras847.workers.dev/api/ie/estados"
+curl "https://ievalidator-pro-api.lukbras847.workers.dev/health"
 ```
 
 Lote (máx. 50 itens por requisição no uso público):
 
 ```bash
-curl -X POST "https://ievalidator-pro-api.maputo3.workers.dev/api/ie/lote" \
+curl -X POST "https://ievalidator-pro-api.lukbras847.workers.dev/api/ie/lote" \
   -H "Content-Type: application/json" \
   -d '{"itens":[{"uf":"SP","ie":"111111111111"},{"uf":"RJ","ie":"ISENTO"}]}'
 ```
